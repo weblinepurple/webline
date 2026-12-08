@@ -131,11 +131,18 @@ Route `POST /api/reports` : valider avec zod, limiter à 5 signalements par heur
 
 Validation : un signalement crée un incident « non confirmé » et la photo n'a pas de données EXIF.
 
-### Étape 6 : règles de confirmation (15 min)
+### Étape 6 : règles de confirmation (15 min) ✅ TERMINÉE
 
 Après chaque signalement, la route appelle `evaluate_incident`. Un incident passe en « confirmé » à 3 signalements ou avec un point chaud à moins de 2 km dans les 24 dernières heures. Un incident non confirmé n'envoie aucune alerte.
 
 Validation : trois signalements proches donnent un incident confirmé.
+
+Implémenté :
+- Migration `supabase/migrations/002_confirmation_rules.sql` : `evaluate_incident` insère une ligne dans `incident_status_log` (ancien/nouveau statut, horodatage, auteur système null) à chaque passage à `confirme`.
+- Migration fusionnée dans `supabase/migrations/all.sql` (même modification).
+- `attach_report` appelle déjà `evaluate_incident` (déjà présent).
+- `POST /api/reports` récupère déjà le statut mis à jour après l'appel RPC.
+- Script de test `scripts/test-confirmation.sql` : T2, T3, T4, sûreté (incident en_cours non modifié), nettoyage idempotent.
 
 ### Étape 7 : tableau de bord opérateur (25 min)
 
