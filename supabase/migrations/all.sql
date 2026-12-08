@@ -152,10 +152,12 @@ begin
     return null;
   end if;
 
+  -- Ne jamais rétrograder ni toucher un incident dont le statut a été posé par un opérateur
   if v_statut <> 'non_confirme' then
     return v_statut;
   end if;
 
+  -- Point chaud à moins de 2 km dans les 24 dernières heures
   select exists (
     select 1 from public.hotspots h
     where ST_DWithin(h.position::geography, v_centre::geography, 2000)
@@ -168,7 +170,12 @@ begin
     where id = p_incident_id;
   end if;
 
+  -- Confirmation : 3 signalements ou point chaud proche et récent
   if v_nb >= 3 or v_hotspot then
+    -- Audit de traçabilité (F11)
+    insert into public.incident_status_log (incident_id, ancien_statut, nouveau_statut, operateur_id, cree_le)
+    values (p_incident_id, v_statut, 'confirme', null, now());
+
     update public.incidents
     set statut = 'confirme', derniere_activite = now()
     where id = p_incident_id;

@@ -8,6 +8,7 @@ const schema = z.object({
   longitude: z.coerce.number().min(-180).max(180),
   type: z.enum(["fumée", "flammes", "gros feu"]),
   consentement: z.literal("true"),
+  position_approx: z.enum(["true", "false"]),
 });
 
 export async function POST(request: Request) {
@@ -29,14 +30,39 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Compte bloqué" }, { status: 403 });
   }
 
+  // Limite : 5 signalements par heure et par compte
+  const { count, error: countError } = await supabase
+    .from("reports")
+    .select("*", { head: true, count: "exact" })
+    .eq("user_id", user.id)
+    .gte("cree_le", new Date(Date.now() - 60 * 60 * 1000).toISOString());
+
+  if (countError) {
+    return NextResponse.json({ error: "Erreur vérification limite" }, { status: 500 });
+  }
+
+  if ((count ?? 0) >= 5) {
+    return NextResponse.json(
+      { error: "Limite de 5 signalements par heure atteinte. Réessayez plus tard." },
+      { status: 429 }
+    );
+  }
+
   const formData = await request.formData();
   const latitude = formData.get("latitude");
   const longitude = formData.get("longitude");
   const type = formData.get("type");
   const consentement = formData.get("consentement");
+  const positionApprox = formData.get("position_approx");
   const photo = formData.get("photo") as File | null;
 
-  const parsed = schema.safeParse({ latitude, longitude, type, consentement });
+  const parsed = schema.safeParse({
+    latitude,
+    longitude,
+    type,
+    consentement,
+    position_approx: positionApprox,
+  });
   if (!parsed.success) {
     return NextResponse.json({ error: "Données invalides" }, { status: 400 });
   }
@@ -61,7 +87,7 @@ export async function POST(request: Request) {
     p_user_id: user.id,
     p_lat: parsed.data.latitude,
     p_lon: parsed.data.longitude,
-    p_position_approx: false,
+    p_position_approx: parsed.data.position_approx === "true",
     p_type: parsed.data.type,
     p_photo_path: fileName,
     p_confiance: "normale",
