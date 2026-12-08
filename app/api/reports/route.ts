@@ -1,111 +1,140 @@
+import { NextResponse, after } from "next/server";
+import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createClient as createAdminClient } from "@/lib/supabase/admin";
-import { z } from "zod";
-import { NextResponse } from "next/server";
+import { TYPES_SIGNALEMENT } from "@/lib/statuts";
+import { getWind } from "@/lib/wind";
+import { sendAlerts } from "@/lib/alerts";
+
+export const runtime = "nodejs";
+
+const LIMITE_PAR_HEURE = 5;
+const TAILLE_MAX_PHOTO = 8 * 1024 * 1024; // 8 Mo (la photo est réduite côté client à ~1280 px)
 
 const schema = z.object({
   latitude: z.coerce.number().min(-90).max(90),
   longitude: z.coerce.number().min(-180).max(180),
-  type: z.enum(["fumée", "flammes", "gros feu"]),
+  type: z.enum(TYPES_SIGNALEMENT),
   consentement: z.literal("true"),
   position_approx: z.enum(["true", "false"]),
 });
 
 export async function POST(request: Request) {
   const supabase = await createClient();
-  const admin = createAdminClient();
-
   const { data: { user }, error: authError } = await supabase.auth.getUser();
   if (authError || !user) {
-    return NextResponse.json({ error: "Non authentifié" }, { status: 401 });
+    return NextResponse.json({ error: "Vous devez être connecté pour signaler un feu." }, { status: 401 });
   }
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("bloque")
-    .eq("id", user.id)
-    .single();
+  // Toutes les opérations sensibles passent par la clé service, après vérification de l'identité
+  const admin = createAdminClient();
 
+  const { data: profile } = await admin.from("profiles").select("bloque").eq("id", user.id).single();
   if (profile?.bloque) {
-    return NextResponse.json({ error: "Compte bloqué" }, { status: 403 });
+    return NextResponse.json({ error: "Compte bloqué. Contactez l'opérateur." }, { status: 403 });
   }
 
-  // Limite : 5 signalements par heure et par compte
-  const { count, error: countError } = await supabase
+  const { count, error: countError } = await admin
     .from("reports")
-    .select("*", { head: true, count: "exact" })
+    .select("id", { head: true, count: "exact" })
     .eq("user_id", user.id)
     .gte("cree_le", new Date(Date.now() - 60 * 60 * 1000).toISOString());
-
   if (countError) {
-    return NextResponse.json({ error: "Erreur vérification limite" }, { status: 500 });
+    return NextResponse.json({ error: "Erreur lors de la vérification du quota." }, { status: 500 });
   }
-
-  if ((count ?? 0) >= 5) {
+  if ((count ?? 0) >= LIMITE_PAR_HEURE) {
     return NextResponse.json(
-      { error: "Limite de 5 signalements par heure atteinte. Réessayez plus tard." },
+      { error: `Limite de ${LIMITE_PAR_HEURE} signalements par heure atteinte. Réessayez plus tard.` },
       { status: 429 }
     );
   }
 
-  const formData = await request.formData();
-  const latitude = formData.get("latitude");
-  const longitude = formData.get("longitude");
-  const type = formData.get("type");
-  const consentement = formData.get("consentement");
-  const positionApprox = formData.get("position_approx");
-  const photo = formData.get("photo") as File | null;
+  let formData: FormData;
+  try {
+    formData = await request.formData();
+  } catch {
+    return NextResponse.json({ error: "Requête invalide." }, { status: 400 });
+  }
 
   const parsed = schema.safeParse({
-    latitude,
-    longitude,
-    type,
-    consentement,
-    position_approx: positionApprox,
+    latitude: formData.get("latitude"),
+    longitude: formData.get("longitude"),
+    type: formData.get("type"),
+    consentement: formData.get("consentement"),
+    position_approx: formData.get("position_approx"),
   });
   if (!parsed.success) {
-    return NextResponse.json({ error: "Données invalides" }, { status: 400 });
+    return NextResponse.json(
+      { error: "Données invalides : " + parsed.error.issues.map((i) => i.path.join(".")).join(", ") },
+      { status: 400 }
+    );
   }
 
-  if (!photo) {
-    return NextResponse.json({ error: "Photo requise" }, { status: 400 });
+  const photo = formData.get("photo");
+  if (!(photo instanceof File) || photo.size === 0) {
+    return NextResponse.json({ error: "Une photo est requise." }, { status: 400 });
+  }
+  if (!photo.type.startsWith("image/")) {
+    return NextResponse.json({ error: "Le fichier doit être une image." }, { status: 400 });
+  }
+  if (photo.size > TAILLE_MAX_PHOTO) {
+    return NextResponse.json({ error: "Photo trop volumineuse (8 Mo max)." }, { status: 413 });
   }
 
-  const arrayBuffer = await photo.arrayBuffer();
-  const buffer = Buffer.from(arrayBuffer);
-  const fileName = `${user.id}/${crypto.randomUUID()}.jpg`;
-
+  // Upload dans le bucket PRIVÉ report-photos/<user_id>/<uuid>.<ext>
+  const ext = photo.type === "image/png" ? "png" : photo.type === "image/webp" ? "webp" : "jpg";
+  const fileName = `${user.id}/${crypto.randomUUID()}.${ext}`;
+  const buffer = Buffer.from(await photo.arrayBuffer());
   const { error: uploadError } = await admin.storage
     .from("report-photos")
-    .upload(fileName, buffer, { contentType: "image/jpeg" });
-
+    .upload(fileName, buffer, { contentType: photo.type || "image/jpeg" });
   if (uploadError) {
-    return NextResponse.json({ error: "Erreur upload photo" }, { status: 500 });
+    return NextResponse.json({ error: "Erreur lors de l'envoi de la photo." }, { status: 500 });
   }
 
-  const { data: incidentId, error: rpcError } = await supabase.rpc("attach_report", {
+  const { latitude, longitude, type } = parsed.data;
+  const { data: incidentId, error: rpcError } = await admin.rpc("attach_report", {
     p_user_id: user.id,
-    p_lat: parsed.data.latitude,
-    p_lon: parsed.data.longitude,
+    p_lat: latitude,
+    p_lon: longitude,
     p_position_approx: parsed.data.position_approx === "true",
-    p_type: parsed.data.type,
+    p_type: type,
     p_photo_path: fileName,
     p_confiance: "normale",
     p_score_ia: null,
   });
-
-  if (rpcError) {
-    return NextResponse.json({ error: rpcError.message }, { status: 500 });
+  if (rpcError || !incidentId) {
+    await admin.storage.from("report-photos").remove([fileName]);
+    return NextResponse.json({ error: "Erreur d'enregistrement du signalement." }, { status: 500 });
   }
 
-  const { data: incident } = await supabase
+  const { data: incident } = await admin
     .from("incidents")
-    .select("statut")
+    .select("statut, nb_signalements, vent_kmh")
     .eq("id", incidentId)
     .single();
 
+  // Après la réponse : vent indicatif (Open-Meteo) puis alertes Telegram.
+  // Rien de tout cela ne peut faire échouer le signalement.
+  after(async () => {
+    try {
+      if (incident && incident.vent_kmh == null) {
+        const vent = await getWind(latitude, longitude);
+        if (vent) {
+          await admin.from("incidents").update({ vent_dir_from: vent.dirFrom, vent_kmh: vent.kmh }).eq("id", incidentId);
+        }
+      }
+      // Position du signaleur = position récente (utile pour ses futures alertes)
+      await admin.rpc("set_user_position", { p_user_id: user.id, p_lat: latitude, p_lon: longitude });
+      await sendAlerts(incidentId as string);
+    } catch (e) {
+      console.error("[reports] post-traitement", e);
+    }
+  });
+
   return NextResponse.json({
     incident_id: incidentId,
-    statut: incident?.statut ?? "non_confirme",
+    statut: incident?.statut ?? "signale",
+    nb_signalements: incident?.nb_signalements ?? 1,
   });
 }

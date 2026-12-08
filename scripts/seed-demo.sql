@@ -1,63 +1,45 @@
--- AlerteFeu DZ : données de démo (étape interface)
--- À coller dans le SQL Editor de Supabase et exécuter d'un bloc.
--- Insère des points chauds + 2 incidents confirmés autour de Tikjda (36.45, 4.17).
+-- AlerteFeu DZ : données de DÉMONSTRATION (corrige l'ancien script invalide en PostgreSQL)
+-- Prérequis : all.sql puis 003_signalement_visible.sql.
+-- Toutes les lignes créées ici portent incidents.demo = true (affichées « DÉMO » dans l'app)
+-- ou hotspots.source = 'DEMO'. Rejouable : le script efface d'abord les anciennes données de démo.
+--
+-- Pour supprimer la démo :   delete from public.reports where incident_id in (select id from public.incidents where demo);
+--                            delete from public.incident_status_log where incident_id in (select id from public.incidents where demo);
+--                            delete from public.alerts where incident_id in (select id from public.incidents where demo);
+--                            delete from public.incidents where demo;  delete from public.hotspots where source = 'DEMO';
 
--- Point chaud satellite près de Tikjda
-insert into public.hotspots (latitude, longitude, detecte_le, source, position)
-values (36.451, 4.171, now() - interval '2 hours', 'VIIRS_SNPP_NRT', ST_SetSRID(ST_MakePoint(4.171, 36.451), 4326));
+set search_path = public, extensions;
 
--- Incident confirmé 1 : feu de forêt près de Tikjda
-insert into public.incidents (centre, statut, nb_signalements, firms_proche, derniere_activite)
-values (
-  ST_SetSRID(ST_MakePoint(4.170, 36.450), 4326),
-  'confirme',
-  3,
-  true,
-  now() - interval '10 minutes'
-) returning id into @incident1_id;
+delete from public.reports where incident_id in (select id from public.incidents where demo);
+delete from public.incident_status_log where incident_id in (select id from public.incidents where demo);
+delete from public.alerts where incident_id in (select id from public.incidents where demo);
+delete from public.incidents where demo;
+delete from public.hotspots where source = 'DEMO';
 
--- Incident confirmé 2 : feu près de Tikjda (à 1,2 km)
-insert into public.incidents (centre, statut, nb_signalements, firms_proche, derniere_activite)
-values (
-  ST_SetSRID(ST_MakePoint(4.178, 36.458), 4326),
-  'confirme',
-  2,
-  false,
-  now() - interval '5 minutes'
-);
+-- Point chaud satellite fictif près de Tikjda (Bouira)
+insert into public.hotspots (latitude, longitude, detecte_le, source)
+values (36.451, 4.171, now() - interval '2 hours', 'DEMO')
+on conflict do nothing;
 
--- Signalements associés aux incidents
+with nouveaux as (
+  insert into public.incidents (centre, statut, nb_signalements, firms_proche, vent_dir_from, vent_kmh, derniere_activite, cree_le, demo)
+  values
+    -- Confirmé par un opérateur (Tikjda)
+    (ST_SetSRID(ST_MakePoint(4.170, 36.450), 4326), 'confirme', 2, true, 290, 24, now() - interval '10 minutes', now() - interval '50 minutes', true),
+    -- En cours de traitement (Yakouren, Tizi Ouzou)
+    (ST_SetSRID(ST_MakePoint(4.437, 36.733), 4326), 'en_cours', 1, false, 270, 18, now() - interval '20 minutes', now() - interval '25 minutes', true),
+    -- Simple signalement non vérifié (Chréa, Blida)
+    (ST_SetSRID(ST_MakePoint(2.880, 36.425), 4326), 'signale', 1, false, 300, 12, now() - interval '5 minutes', now() - interval '5 minutes', true)
+  returning id, centre, statut
+)
 insert into public.reports (user_id, incident_id, position, position_approx, type, confiance, cree_le)
-select
-  p.id,
-  i.id,
-  ST_SetSRID(ST_MakePoint(4.170, 36.450), 4326),
-  false,
-  'flammes',
-  'normale',
-  now() - interval '20 minutes'
-from public.incidents i
-cross join public.profiles p
-where i.statut = 'confirme'
-limit 1;
-
-insert into public.reports (user_id, incident_id, position, position_approx, type, confiance, cree_le)
-select
-  p.id,
-  i.id,
-  ST_SetSRID(ST_MakePoint(4.172, 36.452), 4326),
-  false,
-  'fumée',
-  'normale',
-  now() - interval '15 minutes'
-from public.incidents i
-cross join public.profiles p
-where i.statut = 'confirme'
-limit 1;
-
--- Affiche les données insérées pour vérification
-select 'hotspots' as table_name, count(*) as count from public.hotspots
+select null::uuid, n.id, n.centre, false,
+       case n.statut when 'confirme' then 'gros_incendie' when 'en_cours' then 'flammes' else 'fumee' end,
+       'normale', now() - interval '30 minutes'
+from nouveaux n
 union all
-select 'incidents confirmes', count(*) from public.incidents where statut = 'confirme'
-union all
-select 'signalements', count(*) from public.reports;
+-- 2e déclaration regroupée sur l'incident confirmé
+select null::uuid, n.id, ST_SetSRID(ST_MakePoint(4.172, 36.452), 4326), false, 'flammes', 'normale', now() - interval '15 minutes'
+from nouveaux n where n.statut = 'confirme';
+
+select statut, nb_signalements, demo from public.incidents where demo order by statut;

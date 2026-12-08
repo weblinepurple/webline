@@ -39,3 +39,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# modèle de configuration (sans valeurs) : versionné
+!.env.example

@@ -1,0 +1,32 @@
+# Blueprint Render — AlerteFeu DZ (frontend Next.js ; backend = Supabase)
+# Render > New > Blueprint > sélectionner ce dépôt. Les variables marquées sync:false sont à saisir dans le tableau de bord.
+services:
+  - type: web
+    name: alertefeu-dz
+    runtime: node
+    plan: free
+    # --include=dev : garantit l'installation des outils de build même si NODE_ENV=production
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /confidentialite
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NEXT_PUBLIC_SUPABASE_URL
+        sync: false
+      - key: NEXT_PUBLIC_SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: APP_URL
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_BOT_USERNAME
+        sync: false
+      - key: TELEGRAM_WEBHOOK_SECRET
+        generateValue: true
+      - key: CRON_SECRET
+        generateValue: true
+      - key: FIRMS_MAP_KEY
+        sync: false

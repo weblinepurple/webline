@@ -1,3 +1,5 @@
+-- ⚠️ REMPLACÉE par 003_signalement_visible.sql (plus de confirmation automatique). Ne pas exécuter seule.
+
 -- AlerteFeu DZ : migration 002 - Règles de confirmation (étape 6)
 -- À coller dans le SQL Editor de Supabase, puis exécuter d'un bloc.
 -- Modifie evaluate_incident pour ajouter l'audit dans incident_status_log

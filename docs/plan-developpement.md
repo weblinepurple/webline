@@ -1,3 +1,5 @@
+> ⚠️ **Document historique.** Hébergement réel : **Render** (frontend) + **Supabase** (backend), pas Vercel. Règle de statut en vigueur : tout signalement est visible immédiatement (`signale`), la confirmation est faite **uniquement par un opérateur** (voir `supabase/migrations/003_signalement_visible.sql` et le README).
+
 # AlerteFeu DZ : plan de développement pour l'agent de code
 
 Date : 8 décembre 2026
