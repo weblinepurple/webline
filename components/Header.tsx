@@ -1,14 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
-import { useState } from "react";
 import { useRouter } from "next/navigation";
 
 export default function Header() {
   const supabase = createClient();
   const router = useRouter();
-  const [menuOpen, setMenuOpen] = useState(false);
 
   const handleSignout = async () => {
     await supabase.auth.signOut();

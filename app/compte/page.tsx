@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import Badge from "@/components/ui/Badge";
 
 export default function ComptePage() {
   const supabase = createClient();
+  const router = useRouter();
   const [profile, setProfile] = useState<{ email?: string; role?: string } | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -24,11 +26,12 @@ export default function ComptePage() {
       setLoading(false);
     };
     loadProfile();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleSignout = async () => {
     await supabase.auth.signOut();
-    window.location.href = "/";
+    router.push("/");
   };
 
   if (loading) return <div className="flex items-center justify-center h-full">Chargement...</div>;
@@ -50,19 +53,19 @@ export default function ComptePage() {
 
         <div className="pt-4 border-t border-gray-700">
           <p className="text-gray-400 text-sm mb-3">
-            La liaison Telegram sera disponible Ã bientÃ´t.
+            La liaison Telegram sera disponible bientôt.
           </p>
           <button
             onClick={handleSignout}
             className="w-full py-3 bg-red-600 hover:bg-red-700 rounded-lg text-white font-semibold transition-colors"
           >
-            DÃ©connexion
+            Déconnexion
           </button>
         </div>
       </div>
 
       <Link href="/" className="text-red-400 text-sm hover:underline">
-        &larr; Retour à l'accueil
+        &larr; Retour à l&#39;accueil
       </Link>
     </div>
   );
