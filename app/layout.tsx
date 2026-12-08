@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import SWRegister from "@/components/sw-register";
+import Header from "@/components/Header";
+import BottomNav from "@/components/BottomNav";
+import DisclaimerBanner from "@/components/DisclaimerBanner";
 
 export const metadata: Metadata = {
   title: "AlerteFeu DZ",
@@ -16,9 +19,12 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="fr">
-      <body>
+      <body className="bg-[#0f172a] text-white min-h-screen flex flex-col">
         <SWRegister />
-        {children}
+        <Header />
+        <main className="flex-1 p-4">{children}</main>
+        <DisclaimerBanner />
+        <BottomNav />
       </body>
     </html>
   );
